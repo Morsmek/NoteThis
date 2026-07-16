@@ -51,6 +51,18 @@ class _AppRoot extends StatefulWidget {
 }
 
 class _AppRootState extends State<_AppRoot> {
+  DateTime _lastActivityPing = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _onUserActivity(AuthProvider auth) {
+    if (auth.status != AuthStatus.unlocked) return;
+    final now = DateTime.now();
+    // Throttle: a fling generates hundreds of pointer events; refreshing the
+    // auto-lock timer every 15s of activity is enough.
+    if (now.difference(_lastActivityPing).inSeconds < 15) return;
+    _lastActivityPing = now;
+    auth.updateActivity();
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -70,6 +82,14 @@ class _AppRootState extends State<_AppRoot> {
       });
     }
 
-    return const RootScreen();
+    // Listen for touch/scroll activity so auto-lock behaves as an *idle*
+    // timeout (as advertised in Settings) instead of locking 5 minutes after
+    // unlock while the user is actively working.
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _onUserActivity(auth),
+      onPointerSignal: (_) => _onUserActivity(auth),
+      child: const RootScreen(),
+    );
   }
 }

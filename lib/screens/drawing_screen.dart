@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -59,12 +60,31 @@ class _DrawingScreenState extends State<DrawingScreen> {
 
   bool _isSaving = false;
 
+  /// Previously saved canvas (PNG), restored as the base layer so a note's
+  /// drawing remains visible and editable when the canvas is reopened.
+  ui.Image? _baseImage;
+
   final GlobalKey _repaintKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
+    _loadInitialImage();
     _saveHistory();
+  }
+
+  Future<void> _loadInitialImage() async {
+    final data = widget.initialData;
+    if (data == null || data.isEmpty) return;
+    try {
+      final bytes = base64Decode(data);
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      if (!mounted) return;
+      setState(() => _baseImage = frame.image);
+    } catch (_) {
+      // Corrupt/legacy data — fall back to a blank canvas instead of crashing.
+    }
   }
 
   void _saveHistory() {
@@ -267,6 +287,7 @@ class _DrawingScreenState extends State<DrawingScreen> {
                   color: const Color(0xFF1A1D27),
                   child: CustomPaint(
                     painter: _CanvasPainter(
+                      baseImage: _baseImage,
                       strokes: _strokes,
                       currentStroke: _currentStroke,
                       shapes: _shapes,
@@ -492,12 +513,14 @@ class _ToolButton extends StatelessWidget {
 }
 
 class _CanvasPainter extends CustomPainter {
+  final ui.Image? baseImage;
   final List<List<DrawPoint>> strokes;
   final List<DrawPoint> currentStroke;
   final List<DrawShape> shapes;
   final DrawShape? currentShape;
 
   _CanvasPainter({
+    required this.baseImage,
     required this.strokes,
     required this.currentStroke,
     required this.shapes,
@@ -506,6 +529,15 @@ class _CanvasPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Restore the previously saved drawing (if any) as the base layer.
+    final base = baseImage;
+    if (base != null && size.width > 0 && size.height > 0) {
+      final src = Rect.fromLTWH(
+          0, 0, base.width.toDouble(), base.height.toDouble());
+      final dst = Rect.fromLTWH(0, 0, size.width, size.height);
+      canvas.drawImageRect(
+          base, src, dst, Paint()..filterQuality = FilterQuality.medium);
+    }
     // Draw completed strokes
     for (final stroke in strokes) {
       _drawStroke(canvas, stroke);

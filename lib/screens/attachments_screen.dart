@@ -28,17 +28,58 @@ class _AttachmentsScreenState extends State<AttachmentsScreen> {
   }
 
   Future<void> _loadAttachments() async {
-    final np = context.read<NotesProvider>();
-    if (!mounted) return;
     final key = context.read<AuthProvider>().encryptionKey;
-    if (key == null) return;
-    final list = await np.getAttachments(widget.note.id, key);
+    if (key == null) {
+      // Don't spin forever if the vault is locked/unavailable.
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
+    final list = await context
+        .read<NotesProvider>()
+        .getAttachments(widget.note.id, key);
     if (mounted) {
       setState(() {
         _attachments = list;
         _isLoading = false;
       });
     }
+  }
+
+  void _previewAttachment(AttachmentModel att) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (dialogCtx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: InteractiveViewer(
+                maxScale: 5,
+                child: Center(
+                  child: Image.memory(att.data, gaplessPlayback: true),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              right: 0,
+              child: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white),
+                onPressed: () => Navigator.pop(dialogCtx),
+              ),
+            ),
+            Positioned(
+              left: 8,
+              bottom: 8,
+              child: Text(att.filename,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _addFiles() async {
@@ -309,7 +350,7 @@ class _AttachmentsScreenState extends State<AttachmentsScreen> {
                 IconButton(
                   icon: const Icon(Icons.visibility_outlined,
                       color: AppColors.textSecondary, size: 18),
-                  onPressed: () {},
+                  onPressed: () => _previewAttachment(att),
                 ),
               IconButton(
                 icon: const Icon(Icons.delete_outline,

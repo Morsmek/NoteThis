@@ -86,18 +86,22 @@ class AuthProvider extends ChangeNotifier {
           currentPassword, appState.salt, appState.encryptedKey);
       if (result['valid'] != true) return false;
 
+      // CRITICAL: keep the same raw vault key — every note and attachment is
+      // encrypted with it. We only re-wrap that key using a key derived from
+      // the new password. Generating a new raw key here would make all
+      // previously stored data permanently undecryptable.
+      final rawKey = result['key'] as Uint8List;
       final newSalt = EncryptionService.generateSalt();
-      final newRawKey = EncryptionService.generateKey();
       final newDerivedKey = EncryptionService.deriveKey(newPassword, newSalt);
       final newEncryptedKey = EncryptionService.encryptString(
-          base64.encode(newRawKey), newDerivedKey);
+          base64.encode(rawKey), newDerivedKey);
 
       await StorageService.saveAppState(
         salt: newSalt,
         encryptedKey: newEncryptedKey,
         autoLockMinutes: _autoLockMinutes,
       );
-      _encryptionKey = newRawKey;
+      _encryptionKey = rawKey;
       notifyListeners();
       return true;
     } catch (_) {

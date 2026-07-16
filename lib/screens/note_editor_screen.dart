@@ -25,6 +25,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   DateTime? _lastSaved;
   final _contentFocus = FocusNode();
   late String _noteId;
+  late NotesProvider _np;
+  late AuthProvider _auth;
 
   @override
   void initState() {
@@ -32,6 +34,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _noteId = widget.note.id;
     _titleCtrl = TextEditingController(text: widget.note.title);
     _contentCtrl = TextEditingController(text: widget.note.content);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Cache provider references now. Calling context.read inside dispose()
+    // is unsafe once the element has been deactivated and throws in debug
+    // builds ("Looking up a deactivated widget's ancestor is unsafe").
+    _np = context.read<NotesProvider>();
+    _auth = context.read<AuthProvider>();
   }
 
   @override
@@ -54,14 +66,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   void dispose() {
     _saveTimer?.cancel();
     if (_isDirty) {
-      final np = context.read<NotesProvider>();
-      final auth = context.read<AuthProvider>();
-      final note = np.notes.where((n) => n.id == _noteId).firstOrNull;
-      if (note != null && auth.encryptionKey != null) {
-        np.updateNote(
+      final note = _np.notes.where((n) => n.id == _noteId).firstOrNull;
+      final key = _auth.encryptionKey;
+      if (note != null && key != null) {
+        _np.updateNote(
             note.copyWith(
                 title: _titleCtrl.text, content: _contentCtrl.text),
-            auth.encryptionKey!);
+            key);
       }
     }
     _titleCtrl.dispose();
@@ -71,22 +82,21 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   void _onChanged() {
-    _isDirty = true;
+    setState(() => _isDirty = true);
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 600), _saveNote);
   }
 
   Future<void> _saveNote() async {
     if (!_isDirty) return;
-    final np = context.read<NotesProvider>();
-    final auth = context.read<AuthProvider>();
-    final note = np.notes.where((n) => n.id == _noteId).firstOrNull;
-    if (note == null || auth.encryptionKey == null) return;
+    final note = _np.notes.where((n) => n.id == _noteId).firstOrNull;
+    final key = _auth.encryptionKey;
+    if (note == null || key == null) return;
 
-    setState(() => _isSaving = true);
-    await np.updateNote(
+    if (mounted) setState(() => _isSaving = true);
+    await _np.updateNote(
         note.copyWith(title: _titleCtrl.text, content: _contentCtrl.text),
-        auth.encryptionKey!);
+        key);
     if (mounted) {
       setState(() {
         _isSaving = false;
